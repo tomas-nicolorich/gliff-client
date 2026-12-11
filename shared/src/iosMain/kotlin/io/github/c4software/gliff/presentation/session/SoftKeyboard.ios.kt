@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
@@ -34,10 +33,6 @@ import platform.UIKit.UITextSmartInsertDeleteType
 import platform.UIKit.UITextSmartQuotesType
 import platform.UIKit.UITextSpellCheckingType
 import platform.UIKit.UIView
-
-/** The pointer is hidden by the window itself on this target, see `PointerHider`. */
-@Composable
-actual fun hiddenPointerIcon(): PointerIcon? = null
 
 /**
  * Two invisible views, one of which holds the keyboard focus. While `shown`

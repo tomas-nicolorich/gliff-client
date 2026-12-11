@@ -61,9 +61,10 @@ class SshTest {
         dir.deleteRecursively()
     }
 
+    /** A mirror: this runs in the real session of whoever runs the tests, where a private screen would hide the pointer. */
     private fun target() = SshTarget(
         "127.0.0.1", System.getProperty("user.name"), port,
-        serverBin = "$dir/echo-server", serverArgs = listOf("--headless"),
+        serverBin = "$dir/echo-server", serverArgs = listOf("--output", "auto"),
     )
 
     @Test
@@ -77,7 +78,7 @@ class SshTest {
             val expected = run("ssh-keygen", "-lf", "$dir/hostkey.pub").split(" ")[1]
             assertEquals(expected, seen.single().fingerprint)
             assertTrue(seen.single().fingerprint.startsWith("SHA256:"))
-            assertEquals("args: --stdio --headless", logs.poll(5, TimeUnit.SECONDS))
+            assertEquals("args: --stdio --output auto",logs.poll(5, TimeUnit.SECONDS))
 
             val sent = ByteArray(200_000) { (it * 31).toByte() }
             transport.sink.write(sent, 0, sent.size)

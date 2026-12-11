@@ -297,8 +297,8 @@ class SessionTest {
         assertEquals(SshTarget("10.0.0.2", "val", 2222), SshTarget.parse("val@10.0.0.2:2222", "me"))
         val env = "export XDG_RUNTIME_DIR=\"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\""
         assertEquals(
-            "exec sh -c '$env; exec gliff-server --stdio --headless'",
-            SshTarget("h", "u", serverArgs = listOf("--headless")).command,
+            "exec sh -c '$env; exec gliff-server --stdio --output auto'",
+            SshTarget("h", "u", serverArgs = listOf("--output", "auto")).command,
         )
         // The binary is a shell fragment, as in the reference client; arguments are not.
         val t = SshTarget("h", "u", serverBin = "env A=1 gliff-server", serverArgs = listOf("--output", "DP-1; rm"))

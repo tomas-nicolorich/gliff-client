@@ -8,12 +8,20 @@ import kotlin.test.assertTrue
 class SshTargetTest {
     @Test
     fun theCommandRunsTheServerUnderShWithARuntimeDir() {
-        val target = SshTarget("box", "val", serverArgs = listOf("--headless"))
+        val target = SshTarget("box", "val", serverArgs = listOf("--output", "auto"))
         assertEquals(
             "exec sh -c 'export XDG_RUNTIME_DIR=\"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\"; " +
-                "exec gliff-server --stdio --headless'",
+                "exec gliff-server --stdio --output auto'",
             target.command,
         )
+    }
+
+    @Test
+    fun aPrivateScreenRunsTheSameServerAfterHidingThePointer() {
+        val command = SshTarget("box", "val", serverArgs = listOf("--headless")).command
+        assertTrue(command.startsWith("exec sh -c 'export XDG_RUNTIME_DIR="), command)
+        assertTrue("invisible" in command, command)
+        assertTrue(command.endsWith("exec gliff-server --stdio --headless'"), command)
     }
 
     @Test

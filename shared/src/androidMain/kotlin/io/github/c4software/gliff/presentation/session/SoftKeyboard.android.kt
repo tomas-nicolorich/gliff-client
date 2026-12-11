@@ -18,17 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.c4software.gliff.domain.input.Keys
-
-@Composable
-actual fun hiddenPointerIcon(): PointerIcon? {
-    val context = LocalContext.current
-    return remember(context) { PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL)) }
-}
 
 /**
  * An invisible view the input method types into. It also holds the focus, so

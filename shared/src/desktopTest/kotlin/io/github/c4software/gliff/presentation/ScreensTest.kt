@@ -68,6 +68,22 @@ class ScreensTest {
 
     private fun stream(width: Int, height: Int) = StreamInfo(width, height, width, height, 2000, 60, null, true, "HEADLESS-2")
 
+    @Test
+    fun thePointerIsDrawnHereOnAPrivateScreenAsOnAMirror() {
+        for (headless in listOf(true, false)) {
+            val stream = stream(820, 1700).copy(headless = headless)
+            val scene = ImageComposeScene(820, 1700, Density(2f)) { GliffTheme { Session(SessionState.Streaming(stream)) } }
+            try {
+                scene.render(0)
+                val pixels = org.jetbrains.skia.Bitmap.makeFromImage(scene.render(500_000_000))
+                // The pointer starts in the middle; this is inside its arrow, which is black.
+                assertEquals(0xFF000000.toInt(), pixels.getColor(820 / 2 + 5, 1700 / 2 + 16), "headless: $headless")
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
     @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test
     fun aTouchOnTheSessionReachesTheRemote() {

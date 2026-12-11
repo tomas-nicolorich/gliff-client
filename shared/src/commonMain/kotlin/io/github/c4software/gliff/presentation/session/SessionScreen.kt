@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
@@ -104,10 +103,6 @@ fun Modifier.placedAt(picture: Box?): Modifier = layout { measurable, constraint
     val placeable = measurable.measure(Constraints.fixed(maxOf(box.width, 0), maxOf(box.height, 0)))
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(box.x, box.y) }
 }
-
-/** A mouse pointer that shows nothing, where the platform has one. */
-@Composable
-expect fun hiddenPointerIcon(): PointerIcon?
 
 /** Where what the on-screen keyboard (or a plugged one) types goes. */
 interface KeySink {
@@ -331,8 +326,6 @@ fun SessionContent(
                 video(Modifier.matchParentSize(), picture)
                 if (live) {
                     val haptics = LocalHapticFeedback.current
-                    // The remote draws its own pointer on a private screen: ours would be a second one.
-                    val hidden = if (stream?.headless == true) hiddenPointerIcon() else null
                     Box(
                         Modifier.matchParentSize().pointerInput(trackpad) {
                             awaitPointerEventScope {
@@ -384,8 +377,9 @@ fun SessionContent(
                             }
                         }
                     )
-                    // A private screen's video has the remote's own pointer in it.
-                    if (picture != null && stream?.headless == false) {
+                    // Drawn here, so that it follows the finger without the stream's delay. A private
+                    // screen's video would have the remote's own in it: `SshTarget` hides that one.
+                    if (picture != null) {
                         PointerArrow(
                             Modifier.offset {
                                 IntOffset(

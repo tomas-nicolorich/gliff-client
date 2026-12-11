@@ -165,7 +165,7 @@ internal class WindowState(private val graph: IosGraph) {
     private var controller: UIViewController? = null
     private var watching: Job? = null
 
-    /** Hides the mouse pointer over a private screen, whose video has the remote's own in it. */
+    /** Hides the mouse pointer over a private screen, where the session draws its own. */
     private val pointer = PointerHider {
         (session?.value as? SessionState.Streaming)?.stream?.headless == true
     }

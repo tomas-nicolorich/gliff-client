@@ -23,7 +23,8 @@ data class SshTarget(
     val command: String
         get() {
             val server = (listOf(serverBin, "--stdio") + serverArgs.map { shellQuote(it) }).joinToString(" ")
-            return "exec sh -c " + shellQuote("$RUNTIME_DIR_DEFAULT; exec $server")
+            val before = if ("--headless" in serverArgs) HIDE_POINTER else ""
+            return "exec sh -c " + shellQuote("$RUNTIME_DIR_DEFAULT; ${before}exec $server")
         }
 
     companion object {
@@ -39,6 +40,42 @@ data class SshTarget(
 
         private const val RUNTIME_DIR_DEFAULT =
             "export XDG_RUNTIME_DIR=\"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\""
+
+        /**
+         * Hides Hyprland's own pointer while a private screen is open.
+         * Hyprland draws it into that screen's video, where it trails the
+         * finger by the stream's delay; the app draws one that does not.
+         * The setting is global: the remote's own monitors lose theirs too.
+         *
+         * Giving the pointer back cannot be left to a command after the
+         * server, as the ssh server may kill them all together. The server
+         * inherits a shared lock instead, which the kernel releases however
+         * it ends, and a detached watcher (`w`) waits to have it alone. With
+         * several private screens, that is when the last one closes.
+         *
+         * Until then, the watcher looks every two seconds (status 75: still
+         * locked) and hides the pointer again if something showed it:
+         * Omarchy's screensaver does when it ends, which the first touch
+         * from here makes it do, and so does a reload of the configuration.
+         *
+         * Hyprland takes `eval` with a Lua configuration, `keyword` without.
+         * Nothing here may write to stdout, which carries the protocol.
+         */
+        private val HIDE_POINTER = """
+l="${'$'}XDG_RUNTIME_DIR/gliff-pointer.lock"
+i="${'$'}{HYPRLAND_INSTANCE_SIGNATURE:-${'$'}(ls -t "${'$'}XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -n 1)}"
+s='[ "${'$'}(hyprctl -i "${'$'}0" eval "hl.config({ cursor = { invisible = ${'$'}1 } })")" = ok ] || hyprctl -i "${'$'}0" keyword cursor:invisible "${'$'}1"'
+w='while flock -x -w 2 -E 75 "${'$'}1" sh -c "${'$'}2" "${'$'}0" false; [ ${'$'}? = 75 ]; do
+hyprctl -i "${'$'}0" getoption cursor:invisible | grep -Eq "^(bool: true|int: 1)" || sh -c "${'$'}2" "${'$'}0" true
+done'
+if [ -w "${'$'}XDG_RUNTIME_DIR" ] && command -v flock >/dev/null && command -v setsid >/dev/null; then
+exec 9>"${'$'}l"
+if flock -s -w 2 9; then
+sh -c "${'$'}s" "${'$'}i" true </dev/null >/dev/null 2>&1 9>&-
+setsid sh -c "${'$'}w" "${'$'}i" "${'$'}l" "${'$'}s" </dev/null >/dev/null 2>&1 9>&- &
+fi
+fi
+""".trimStart()
 
         internal fun shellQuote(arg: String): String =
             if (arg.isNotEmpty() && arg.all { it.isLetterOrDigit() || it in "-_./=:@," }) {

@@ -128,9 +128,14 @@ gliff code is authoritative; these notes say where to look.
   compiled by `xkbcli compile-keymap`), the client sends it back in `Hello`
   and types with it (`KeyLayout`). Accents come with it. Dead keys are not
   composed yet.
-- **Pointer**: the cursor is not in the video (`CursorShape` and `CursorPos`
-  are separate). In trackpad mode the app draws its own arrow at the position
-  it sends; the remote shape is not displayed yet.
+- **Pointer**: a mirror's video does not have the cursor in it (`CursorShape`
+  and `CursorPos` are separate). A private screen's does: Hyprland draws it
+  there, and gliff-server 0.5.0 has no option against it. The app draws its
+  own arrow on both, at the position it sends, and the ssh command hides
+  Hyprland's (`cursor:invisible`) while a private screen is open, on the
+  remote's own monitors too. Omarchy's screensaver, when it ends, and a reload
+  of Hyprland's configuration show it again: the command hides it within two
+  seconds. The remote shape is not displayed yet.
 - **Touch scrolling**: `PointerAxis` without `discrete` ("finger" source on
   the server side), then `stop` when the fingers lift.
 - **Scale**: Hyprland only keeps a scale that is a multiple of 1/120 and

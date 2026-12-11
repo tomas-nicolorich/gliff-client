@@ -44,7 +44,10 @@ What the client does:
   or on an iPad.
 - **Pointer**: touch as direct touch or as a trackpad, pinch to zoom and
   two-finger pan on the client side (as a trackpad, a zoomed picture follows
-  the pointer), physical mouse.
+  the pointer), physical mouse. The app draws the pointer itself, so it moves
+  without the stream's delay. While a private screen is open, the remote's
+  own pointer is hidden, on its monitors too (this needs `flock` and `setsid`
+  there).
 - **Keyboard**: on-screen keyboard with a row of extra keys, which comes over
   the picture and moves it up to keep the pointer in sight, and physical
   keyboards. Typing uses the remote's own keyboard layout, read over ssh with
