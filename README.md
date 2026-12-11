@@ -43,12 +43,14 @@ What the client does:
 - **Windows**: resizable windows, one per machine in desktop mode (Android)
   or on an iPad.
 - **Pointer**: touch as direct touch or as a trackpad, pinch to zoom and
-  two-finger pan on the client side, physical mouse.
-- **Keyboard**: on-screen keyboard with a row of extra keys, and physical
+  two-finger pan on the client side (as a trackpad, a zoomed picture follows
+  the pointer), physical mouse.
+- **Keyboard**: on-screen keyboard with a row of extra keys, which comes over
+  the picture and moves it up to keep the pointer in sight, and physical
   keyboards. Typing uses the remote's own keyboard layout, read over ssh with
   `hyprctl` and `xkbcli`.
 - **Clipboard**: text shared both ways.
-- **Options**: resolution (the window's, a usual one or any other, for all machines or for one), keyboard zoom, touch mode, shared clipboard,
+- **Options**: resolution (the window's, a usual one or any other, for all machines or for one), touch mode, shared clipboard,
   keep screen on.
 - **Web mirror** (Android only): an HTTP server on port 8765 that shows the
   session in a browser as fragmented MP4 through Media Source, optionally
@@ -76,6 +78,24 @@ Tailscale SSH nothing else is needed. Otherwise, add the app's key to
 to add. Then "Add machine" (`user@host`); the first connection shows the host
 key fingerprint to confirm.
 
+### Tunnels (Tailscale)
+
+A Tunnel joins a tailnet from inside the app, so the phone needs no Tailscale
+app or VPN. Log a Tunnel in with a browser sign-in or an auth key, then pick it
+on a machine. The machine's host is then a tailnet name or `100.x` address.
+
+- Tailscale SSH authorises the connection by the Tunnel's identity: the user
+  who signed in, or the tag of a tagged auth key. The tailnet's ACLs (the
+  `ssh` rules) must let that identity reach the machine as the chosen user.
+- Tailscale SSH opens no PAM session, so `XDG_RUNTIME_DIR` is absent there. The
+  client's `XDG_RUNTIME_DIR` workaround still applies through a Tunnel.
+
+The Tailscale node is built from [tailscale.com](https://github.com/tailscale/tailscale),
+BSD 3-Clause. Its licence is in [`licenses/tailscale-LICENSE.txt`](licenses/tailscale-LICENSE.txt)
+and ships in the APK as `assets/tailscale-LICENSE.txt`. The node's log upload
+to log.tailscale.com is compiled out (`ts_omit_logtail`): nothing the node
+says leaves the device.
+
 ## Layout
 
 | Path | Content |
@@ -98,6 +118,22 @@ How the layers depend on each other, and why: [ARCHITECTURE.md](ARCHITECTURE.md)
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The build uses Gradle 9.5.0 (the wrapper), Android Gradle plugin 9.3.1, Kotlin
+2.4.21 and Compose Multiplatform 1.13.0 (all in `gradle/libs.versions.toml`),
+and JDK 21 (`mise.toml`). It compiles against Android SDK platform 37.1 and
+needs build tools 36.0.0, for an app that targets SDK 36:
+`sdkmanager "platforms;android-37.1" "build-tools;36.0.0"`.
+
+The Android build compiles the Tailscale node (`golib/`, Go) into the app with
+gomobile, so it needs Go and the Android NDK. `mise install` provides Go
+(pinned in `mise.toml`); the NDK comes from `sdkmanager "ndk;27.3.13750724"`.
+Tests of the other modules and the iOS compile need neither.
+
+The node adds about 21 to 23 MB of native code (`libgojni.so`) per CPU
+architecture, about 8 MB once compressed in the APK. A build with several
+architectures grows by that much for each; a split APK or an app bundle gives
+each device only its own.
 
 ## Build: iPhone and iPad
 
@@ -250,6 +286,19 @@ GLIFF_REAL=user@host ./gradlew :shared:desktopTest --tests '*RealServerTest*'
 
 It goes through the system's `ssh`, so the host has to accept it without a
 prompt.
+
+A test against a real tailnet runs only when credentials are given. It logs a
+node in with an auth key, dials the machine through it and checks that an ssh
+server answers:
+
+```sh
+cd golib
+GLIFF_TAILNET_AUTHKEY=tskey-auth-... GLIFF_TAILNET_HOST=machine[:port] \
+  go test ./tunnel -run RealTailnet -v
+```
+
+`GLIFF_TAILNET_CONTROL_URL` points it at another control server. Without the
+two variables the test is skipped.
 
 ## Probe (no device needed)
 

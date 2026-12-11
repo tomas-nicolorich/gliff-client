@@ -22,6 +22,8 @@ data class Machine(
     val forcedHeight: Int = INHERIT,
     /** Fingerprint of the host key trusted on first use. */
     val hostKey: String? = null,
+    /** The Tunnel this machine is reached through; null means Direct. */
+    val tunnelId: String? = null,
 ) {
     val address: String get() = "$user@$host" + if (port != 22) ":$port" else ""
 
@@ -35,7 +37,8 @@ data class Machine(
 
     /**
      * This machine as the user edited it. Another host is another machine:
-     * the key trusted for this one has to be seen again.
+     * the key trusted for this one has to be seen again. So is another
+     * Tunnel, or a switch between Direct and a Tunnel.
      */
     fun edited(
         user: String,
@@ -46,6 +49,7 @@ data class Machine(
         serverBin: String,
         forcedWidth: Int,
         forcedHeight: Int,
+        tunnelId: String? = this.tunnelId,
     ): Machine = copy(
         user = user,
         host = host,
@@ -55,8 +59,13 @@ data class Machine(
         serverBin = serverBin.trim().ifEmpty { DEFAULT_SERVER_BIN },
         forcedWidth = forcedWidth,
         forcedHeight = forcedHeight,
-        hostKey = if (this.host == host && this.port == port) hostKey else null,
+        tunnelId = tunnelId,
+        hostKey = if (this.host == host && this.port == port && this.tunnelId == tunnelId) hostKey else null,
     )
+
+    /** This machine reached another way ([tunnelId], null for Direct); the key trusted for the old way is dropped, as in [edited]. */
+    fun through(tunnelId: String?): Machine =
+        edited(user, host, port, headless, output, serverBin, forcedWidth, forcedHeight, tunnelId)
 
     companion object {
         const val DEFAULT_SERVER_BIN = "gliff-server"

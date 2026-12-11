@@ -1,0 +1,16 @@
+[tools]
+# The app compiles against platform 37.1 and the Android Gradle plugin needs
+# build tools 36.0.0, both installed by hand:
+#   sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+android-sdk = "latest"
+java = "temurin-21"
+# Builds the Tailscale node of the Android app (golib/). gomobile and Tailscale
+# are pinned in golib/go.mod; the NDK that gomobile needs is installed by hand,
+# at the version scripts/build-tunnel.sh names:
+#   sdkmanager "ndk;27.3.13750724"
+go = "1.27.4"
+
+[env]
+# Go tests build like the app: without Tailscale's log uploader (see
+# golib/tunnel/nologs_test.go).
+GOFLAGS = "-tags=ts_omit_logtail"

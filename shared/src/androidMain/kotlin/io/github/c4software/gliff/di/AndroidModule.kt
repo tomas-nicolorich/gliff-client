@@ -15,7 +15,9 @@ import io.github.c4software.gliff.data.session.Connector
 import io.github.c4software.gliff.data.session.SshConnector
 import io.github.c4software.gliff.data.video.MediaCodecDecoder
 import io.github.c4software.gliff.data.video.VideoDecoderFactory
+import io.github.c4software.gliff.data.tunnel.AndroidTunnelNetwork
 import io.github.c4software.gliff.domain.identity.Identity
+import io.github.c4software.gliff.domain.tunnel.TunnelNetwork
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
@@ -26,7 +28,8 @@ fun androidModule(context: Context) = module {
     single { AndroidIdentity(get()) } bind Identity::class
     single { AndroidClipboard(get()) } bind ClipboardWriter::class
     single<Logger> { Logger { message, cause -> android.util.Log.w("gliff", message, cause) } }
-    single<Connector> { SshConnector(get()) }
+    single<Connector> { SshConnector(get(), get(), get()) }
+    single<TunnelNetwork> { AndroidTunnelNetwork(get(), get<AppDispatchers>().io) }
     single { VideoDecoderFactory(::MediaCodecDecoder) }
     single<Previews> { FilePreviews(get(), get(), get<AppDispatchers>().io) }
     single(createdAtStart = true) {

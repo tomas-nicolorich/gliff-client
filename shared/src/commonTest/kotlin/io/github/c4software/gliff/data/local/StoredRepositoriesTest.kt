@@ -2,6 +2,7 @@ package io.github.c4software.gliff.data.local
 
 import io.github.c4software.gliff.domain.machine.Machine
 import io.github.c4software.gliff.domain.settings.Settings
+import io.github.c4software.gliff.domain.tunnel.Tunnel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -32,6 +33,23 @@ class StoredRepositoriesTest {
     }
 
     @Test
+    fun theTunnelsSurviveASaveAndReload() {
+        val store = MemoryStore()
+        val repo = StoredTunnelRepository(store)
+        val work = Tunnel(id = "1", name = "Work", deviceName = "gliff-pixel")
+        val home = Tunnel(id = "2", name = "Home", controlUrl = "https://hs.example.org", deviceName = "gliff-pixel-2")
+        repo.save(work)
+        repo.save(home)
+        repo.save(work.copy(name = "Office"))
+        assertEquals(listOf(work.copy(name = "Office"), home), StoredTunnelRepository(store).tunnels.value)
+        repo.remove("1")
+        assertEquals(listOf(home), StoredTunnelRepository(store).tunnels.value)
+        assertEquals(home, repo.find("2"))
+        assertNull(repo.find("1"))
+        assertEquals(emptyList(), StoredMachineRepository(store).machines.value)
+    }
+
+    @Test
     fun unreadableMachinesStartEmptyAndUnknownFieldsAreIgnored() {
         val store = MemoryStore()
         store.set("machines", "not json")
@@ -59,6 +77,47 @@ class StoredRepositoriesTest {
         assertEquals(
             listOf(Machine("2", "root", "tour", 22, true, "", "/opt/gliff-server", 1920, 1080, "SHA256:xyz")),
             StoredMachineRepository(store).machines.value,
+        )
+    }
+
+    @Test
+    fun aMachinesTunnelSurvivesASaveAndAMachineWithoutOneIsDirect() {
+        val store = MemoryStore()
+        val machine = Machine(id = "1", user = "val", host = "box", tunnelId = "t1")
+        StoredMachineRepository(store).save(machine)
+        assertEquals(listOf(machine), StoredMachineRepository(store).machines.value)
+        store.set("machines", """[{"id":"2","user":"root","host":"tour"}]""")
+        assertNull(StoredMachineRepository(store).machines.value.single().tunnelId)
+    }
+
+    @Test
+    fun theTunnelsAreWrittenInTheFormatTheFirstReleaseFreezes() {
+        val store = MemoryStore()
+        val repo = StoredTunnelRepository(store)
+        repo.save(Tunnel(id = "1", name = "Work", deviceName = "gliff-pixel"))
+        repo.save(Tunnel(id = "2", name = "Home", controlUrl = "https://hs.example.org", deviceName = "gliff-pixel-2"))
+        assertEquals(
+            """[{"id":"1","name":"Work","deviceName":"gliff-pixel"},""" +
+                """{"id":"2","name":"Home","controlUrl":"https://hs.example.org","deviceName":"gliff-pixel-2"}]""",
+            store.values["tunnels"],
+        )
+        // Read back as written, with and without the control server.
+        assertEquals(
+            listOf(
+                Tunnel(id = "1", name = "Work", deviceName = "gliff-pixel"),
+                Tunnel(id = "2", name = "Home", controlUrl = "https://hs.example.org", deviceName = "gliff-pixel-2"),
+            ),
+            StoredTunnelRepository(store).tunnels.value,
+        )
+    }
+
+    @Test
+    fun aMachinesTunnelIsWrittenAsTunnelId() {
+        val store = MemoryStore()
+        StoredMachineRepository(store).save(Machine(id = "1", user = "val", host = "box", tunnelId = "t1"))
+        assertEquals(
+            """[{"id":"1","user":"val","host":"box","tunnelId":"t1"}]""",
+            store.values["machines"],
         )
     }
 

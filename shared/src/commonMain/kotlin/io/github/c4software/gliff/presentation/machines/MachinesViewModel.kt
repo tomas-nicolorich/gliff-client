@@ -12,6 +12,8 @@ import io.github.c4software.gliff.domain.machine.Machine
 import io.github.c4software.gliff.domain.machine.MachineRepository
 import io.github.c4software.gliff.domain.settings.Settings
 import io.github.c4software.gliff.domain.settings.SettingsRepository
+import io.github.c4software.gliff.domain.tunnel.Tunnel
+import io.github.c4software.gliff.domain.tunnel.TunnelRepository
 import io.github.c4software.gliff.presentation.UiStateSharing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +37,12 @@ data class MachinesUiState(
     val previews: Map<String, ImageBitmap> = emptyMap(),
     /** The machines whose session is open. */
     val open: Set<String> = emptySet(),
-)
+    /** What the machine editor's picker lists after Direct; null where the platform has no Tunnels. */
+    val tunnels: List<Tunnel>? = null,
+) {
+    /** The platform has Tunnels, so the list offers the Tailscale screen. */
+    val tunnelsAvailable: Boolean get() = tunnels != null
+}
 
 class MachinesViewModel(
     private val machines: MachineRepository,
@@ -45,6 +52,10 @@ class MachinesViewModel(
     private val dispatchers: AppDispatchers,
     private val previews: Previews = NoPreviews,
     open: Flow<Set<String>> = flowOf(emptySet()),
+    /** The saved Tunnels; null where the platform has none, which hides the picker and the Tailscale screen. */
+    private val tunnels: TunnelRepository? = null,
+    /** The device's model, for the device name of a Tunnel made in the editor. */
+    private val deviceModel: String = "",
 ) : ViewModel() {
     private val authorizedKey = MutableStateFlow<String?>(null)
 
@@ -57,16 +68,37 @@ class MachinesViewModel(
 
     private val sessions = combine(previews.pictures, open, ::Pair)
 
+    private val savedTunnels: Flow<List<Tunnel>?> = tunnels?.tunnels ?: flowOf(null)
+
     val uiState: StateFlow<MachinesUiState> =
-        combine(machines.machines, settings.settings, mirrorUrls, authorizedKey, sessions) { all, options, urls, key, (pictures, opened) ->
-            MachinesUiState(all, options, urls, key, pictures, opened)
+        combine(
+            machines.machines, settings.settings, mirrorUrls, authorizedKey, combine(sessions, savedTunnels, ::Pair),
+        ) { all, options, urls, key, (opened, saved) ->
+            val (pictures, open) = opened
+            MachinesUiState(all, options, urls, key, pictures, open, saved)
         }.stateIn(
             viewModelScope,
             UiStateSharing,
-            MachinesUiState(machines.machines.value, settings.settings.value, previews = previews.pictures.value),
+            MachinesUiState(
+                machines.machines.value,
+                settings.settings.value,
+                previews = previews.pictures.value,
+                tunnels = tunnels?.tunnels?.value,
+            ),
         )
 
     fun save(machine: Machine) = machines.save(machine)
+
+    /** Make and save a Tunnel for the editor's picker, named as typed. */
+    fun createTunnel(name: String, controlUrl: String): Tunnel {
+        val tunnel = Tunnel(
+            name = name.trim(),
+            controlUrl = controlUrl.trim(),
+            deviceName = Tunnel.defaultDeviceName(deviceModel),
+        )
+        tunnels?.save(tunnel)
+        return tunnel
+    }
 
     fun remove(machine: Machine) {
         machines.remove(machine.id)

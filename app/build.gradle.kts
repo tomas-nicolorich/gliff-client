@@ -4,7 +4,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.play.publisher)
@@ -37,15 +36,30 @@ val derivedVersionCode: Int =
 
 android {
     namespace = "io.github.c4software.gliff.android"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.github.c4software.gliff"
         minSdk = 29
+        // Not 37 on purpose: an app that targets it must ask for a permission
+        // before it reaches machines on the local network. Lint's
+        // OldTargetApi warning is expected.
         targetSdk = 36
         versionCode = derivedVersionCode
         versionName = describedVersion.removePrefix("v")
+        // The Tailscale node is built for these three (scripts/build-tunnel.sh).
+        // A device of another architecture could install the app and then
+        // crash on the missing native library.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
+
+    // The licence notices of what the app embeds (licenses/) ship in the APK
+    // as assets/tailscale-LICENSE.txt, as the BSD licence of Tailscale asks.
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("licenses").path)
 
     // Production signing, from outside the repository: the environment
     // (RELEASE_KEYSTORE, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS,
@@ -125,10 +139,10 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
-    implementation(compose.runtime)
-    implementation(compose.foundation)
-    implementation(compose.material3)
-    implementation(compose.ui)
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
     implementation(libs.androidx.activity.compose)
     runtimeOnly(libs.slf4j.nop)
 }

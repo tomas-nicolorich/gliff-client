@@ -81,7 +81,7 @@ too, for the two types it shares with the rest (`Viewport`, `HostKeyInfo`).
 
 > **There is no use case class**, as in FreshRSS-Discover: a use case that
 > merely relayed a call would be structure for later. The decisions live in
-> `:domain` as pure functions and plain classes — `remoteMode`, `areaScale`,
+> `:domain` as pure functions and plain classes — `remoteMode`,
 > `Machine.edited`, `Trackpad`, `ClipboardSync` — called by whoever needs them.
 
 ### 2.1 The session engine is data, not domain
@@ -109,9 +109,10 @@ multiplatform `androidx.lifecycle`. The price is that a missing binding is a
 graph and every ViewModel, so that it fails in a test rather than on a
 device.
 
-Koin is held at **4.1.1**: 4.2 requires Kotlin 2.3 and Compose
-Multiplatform 1.10, and the lifecycle library is the one it is built against
-(2.9.3).
+Koin is at **4.2.2**, with Kotlin 2.4.21 and Compose Multiplatform 1.13.0.
+It asks for `androidx.lifecycle` 2.9.6; the build uses 2.11.0, the version
+Compose Multiplatform 1.13.0 lists. `AppTest.theGraphMakesEveryViewModel`,
+above, runs Koin's ViewModel support against that newer version.
 
 Modules, all in `shared/src/*/kotlin/…/di/`:
 
@@ -178,8 +179,8 @@ Two stores, without overlap:
 
 ### 5.1 The stored format is frozen
 
-The machines and the options are stored as JSON, through
-`MachineRecord` and `SettingsRecord`: the domain models carry no
+The machines, the tunnels and the options are stored as JSON, through
+`MachineRecord`, `TunnelRecord` and `SettingsRecord`: the domain models carry no
 serialization annotation, and a persistence detail cannot shape them.
 
 The records' field names and defaults are **those of the versions already
@@ -239,6 +240,11 @@ Android has one activity per screen: `MainActivity` for the machines,
 sit side by side in desktop mode. iOS has one window per machine on an iPad,
 or one window for everything on a phone: `App` switches between the
 machines and the session that was opened.
+
+The Tailscale tunnels screen is not an activity. It is a sub-screen of the
+machines list (`MachinesScreen`) and, when a session fails because its tunnel
+is logged out, of the session window (`SessionRoute`): the login happens where
+the user already is, and does not leave the session's task.
 
 ---
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import io.github.c4software.gliff.domain.session.SessionError
+import io.github.c4software.gliff.presentation.tunnels.TunnelsRoute
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import io.github.c4software.gliff.data.video.VideoDecoder
 import io.github.c4software.gliff.domain.input.KeyLayout
 import io.github.c4software.gliff.domain.input.Keyboard
+import io.github.c4software.gliff.domain.tunnel.Route
 import io.github.c4software.gliff.domain.input.Keys
 import io.github.c4software.gliff.domain.input.Trackpad
 import io.github.c4software.gliff.domain.session.Box
@@ -78,7 +82,6 @@ import io.github.c4software.gliff.domain.session.Magnifier
 import io.github.c4software.gliff.domain.session.SessionState
 import io.github.c4software.gliff.domain.session.StreamInfo
 import io.github.c4software.gliff.domain.session.fit
-import io.github.c4software.gliff.domain.session.keyboardZoom
 import io.github.c4software.gliff.presentation.theme.Strings
 import io.github.c4software.gliff.presentation.theme.failure
 import io.github.c4software.gliff.presentation.theme.rememberStrings
@@ -146,16 +149,31 @@ fun SessionRoute(
 ) {
     val ui by viewModel.uiState.collectAsState()
     val density = LocalDensity.current.density
+    // The Tailscale screen takes the window while the Tunnel logs in; back returns, and the session tries again.
+    var loggingIn by rememberSaveable { mutableStateOf<String?>(null) }
+    loggingIn?.let { tunnelId ->
+        TunnelsRoute(
+            onBack = {
+                loggingIn = null
+                viewModel.retry()
+            },
+            strings = strings,
+            login = tunnelId,
+        )
+        return
+    }
     SessionContent(
         state = ui.state,
         address = ui.address,
         strings = strings,
-        onSize = { w, h, zoom -> viewModel.onArea(w, h, density, zoom) },
+        onSize = { w, h -> viewModel.onArea(w, h, density) },
         onMagnified = viewModel::onMagnified,
         onAcceptHostKey = viewModel::acceptHostKey,
         onRetry = viewModel::retry,
+        onLogIn = ui.loginTunnelId?.let { id -> { loggingIn = id } },
         onBack = onBack,
         onClose = onClose,
+        route = ui.route,
         turns = turns,
         onLandscape = onLandscape,
         touchControls = touchControls,
@@ -174,16 +192,14 @@ fun SessionContent(
     state: SessionState,
     address: String,
     strings: Strings,
-    /**
-     * The video area in pixels. `zoom` (at most 1) shrinks the remote's
-     * display scale while the keyboard takes part of the window, so that it
-     * keeps showing as much as the whole window did.
-     */
-    onSize: (width: Int, height: Int, zoom: Float) -> Unit,
+    /** The video area in pixels; the on-screen keyboard comes over it and leaves it as it is. */
+    onSize: (width: Int, height: Int) -> Unit,
     /** How many times larger the picture is pinched, once the fingers have been still for a moment. */
     onMagnified: (zoom: Float) -> Unit = {},
     onAcceptHostKey: () -> Unit,
     onRetry: () -> Unit,
+    /** Starts the login of the Tunnel a failed session needs; null where there is no such screen. */
+    onLogIn: (() -> Unit)? = null,
     onBack: () -> Unit,
     turns: Boolean = false,
     onLandscape: (Boolean) -> Unit = {},
@@ -194,6 +210,8 @@ fun SessionContent(
     keyboard: @Composable (shown: Boolean, sink: KeySink) -> Unit = { _, _ -> },
     keyboardOpen: Boolean = false,
     onClose: (() -> Unit)? = null,
+    /** How packets reach the machine through its Tunnel; null for a Direct machine, which shows none. */
+    route: Route? = null,
     /** Above the video: the window's other sessions, when it has tabs. */
     tabs: @Composable () -> Unit = {},
     /** Draws the video: `fill` takes the whole area, `picture` is where the picture goes in it. */
@@ -215,8 +233,6 @@ fun SessionContent(
     // A tap clicks where it lands; off, the screen is a trackpad instead.
     var direct by rememberSaveable(directTouch) { mutableStateOf(directTouch) }
     trackpad.direct = direct
-    // The video area with the keyboard away: what the remote is sized for.
-    var whole by remember { mutableStateOf(IntSize.Zero) }
     var typing by remember { mutableStateOf(keyboardOpen) }
     // Ctrl, Alt, Super: armed by a tap, spent on the next key.
     var held by remember { mutableStateOf(emptySet<Int>()) }
@@ -239,8 +255,22 @@ fun SessionContent(
     // Pinched larger on this screen only; the remote keeps its size.
     var magnifier by remember { mutableStateOf(Magnifier()) }
     val fitted = stream?.let { fit(it.viewWidth, it.viewHeight, area.width, area.height) }
-    val picture = fitted?.let { magnifier.place(it, area.width, area.height) }
+    // How much of the area's height the on-screen keyboard and its strip of keys are over.
+    var keyboardHeight by remember { mutableStateOf(0) }
+    val covered = rememberUpdatedState(if (live && typing) keyboardHeight else 0)
+    val picture = fitted?.let { magnifier.place(it, area.width, area.height, covered.value) }
     val placed = rememberUpdatedState(fitted to area)
+    // A picture that is magnified or under the keyboard moves to keep the
+    // pointer in the middle of what shows, as far as the picture's edges allow.
+    val follow = {
+        val (box, size) = placed.value
+        if (box != null) {
+            magnifier = magnifier.following(box, size.width, size.height, pointer.x, pointer.y, covered.value)
+        }
+    }
+    // The keyboard came up or went: the pointer is not left under it. With
+    // direct touch, the keyboard going leaves the picture to the fingers.
+    LaunchedEffect(covered.value) { if (!direct || covered.value > 0) follow() }
     val magnifiedNow = rememberUpdatedState(onMagnified)
     LaunchedEffect(magnifier.zoom) {
         delay(MAGNIFIED_SETTLE_MS)
@@ -249,7 +279,7 @@ fun SessionContent(
     trackpad.magnified = magnifier.zoom > 1f
     trackpad.onMagnify = { factor, dx, dy, cx, cy ->
         val (box, size) = placed.value
-        if (box != null) magnifier = magnifier.moved(box, size.width, size.height, factor, dx, dy, cx, cy)
+        if (box != null) magnifier = magnifier.moved(box, size.width, size.height, factor, dx, dy, cx, cy, covered.value)
     }
     stream?.let { s ->
         if (picture != null) {
@@ -268,10 +298,9 @@ fun SessionContent(
         }
     }
     if (!live && typing) typing = false
-    // Upright unless asked otherwise, and always for the keyboard, which
-    // would cover most of a screen lying down.
+    // Upright unless asked otherwise; the keyboard leaves the screen as it lies.
     var lyingDown by rememberSaveable { mutableStateOf(false) }
-    val landscape = turns && lyingDown && !typing
+    val landscape = turns && lyingDown
     val landscapeChanged = rememberUpdatedState(onLandscape)
     LaunchedEffect(landscape) { landscapeChanged.value(landscape) }
 
@@ -279,9 +308,10 @@ fun SessionContent(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            // Clear of the system bars, the cutout, a desktop window's caption
-            // bar and the on-screen keyboard: the picture sits above it.
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            // Clear of the system bars, the cutout and a desktop window's
+            // caption bar. Not of the on-screen keyboard, which comes over
+            // the picture and leaves it as it is.
+            .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime)),
     ) {
         Column(Modifier.fillMaxSize()) {
             tabs()
@@ -295,8 +325,7 @@ fun SessionContent(
                         area = it
                         // Mid-turn: this is not the shape the window is heading for.
                         if (turns && landscape != (it.width > it.height)) return@onSizeChanged
-                        if (!typing && !imeUp) whole = it
-                        onSize(it.width, it.height, keyboardZoom(it.width, it.height, whole.width, whole.height))
+                        onSize(it.width, it.height)
                     },
             ) {
                 video(Modifier.matchParentSize(), picture)
@@ -319,7 +348,9 @@ fun SessionContent(
                                         if (trackpad.longPress()) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         continue
                                     }
+                                    var fingers = false
                                     for (change in event.changes) {
+                                        if (change.type != PointerType.Mouse) fingers = true
                                         if (change.type == PointerType.Mouse) {
                                             trackpad.mouseMove(change.position.x, change.position.y)
                                             if (event.type == PointerEventType.Scroll) {
@@ -343,7 +374,12 @@ fun SessionContent(
                                         }
                                         change.consume()
                                     }
-                                    pointer = Offset(trackpad.x.toFloat(), trackpad.y.toFloat())
+                                    val now = Offset(trackpad.x.toFloat(), trackpad.y.toFloat())
+                                    // A finger moved the pointer; two of them moving the picture leave it where they put it.
+                                    val travelled = fingers && now != pointer
+                                    pointer = now
+                                    // With direct touch the picture stays still under the finger.
+                                    if (travelled && !direct) follow()
                                 }
                             }
                         }
@@ -359,6 +395,7 @@ fun SessionContent(
                             }
                         )
                     }
+                    if (live && route != null) RouteBadge(strings.route(route), Modifier.align(Alignment.TopStart).padding(12.dp))
                     if (!typing && touchControls) {
                         Row(
                             Modifier.align(Alignment.BottomEnd).padding(12.dp).alpha(0.7f),
@@ -373,10 +410,10 @@ fun SessionContent(
                 }
         when (state) {
             is SessionState.Streaming -> {}
-            SessionState.Connecting -> Notice {
+            is SessionState.Connecting -> Notice {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.padding(4.dp))
-                    Text(strings.connecting(address))
+                    Text(strings.connecting(address, state.tunnel))
                 }
             }
             is SessionState.Failed -> Notice {
@@ -393,7 +430,12 @@ fun SessionContent(
                     Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onBack) { Text(strings.back) }
                         // Another attempt cannot fix a version mismatch.
-                        if (!state.error.incompatible) Button(onClick = onRetry) { Text(strings.retry) }
+                        if (state.error is SessionError.TunnelNeedsLogin && onLogIn != null) {
+                            // Retrying cannot work until the Tunnel is logged in.
+                            Button(onClick = onLogIn) { Text(strings.logIn) }
+                        } else if (!state.error.incompatible) {
+                            Button(onClick = onRetry) { Text(strings.retry) }
+                        }
                     }
                 }
             }
@@ -406,7 +448,15 @@ fun SessionContent(
             is SessionState.HostKeyPrompt -> HostKeyDialog(state, address, strings, onAcceptHostKey, onBack)
         }
             }
-            if (live && typing) {
+        }
+        if (live && typing) {
+            // Over the picture too, right above the keyboard.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { keyboardHeight = it.height }
+                    .windowInsetsPadding(WindowInsets.ime),
+            ) {
                 KeyBar(held, onHold = { held = if (it in held) held - it else held + it }, onKey = sink::key) { typing = false }
             }
         }
@@ -431,6 +481,19 @@ private fun PointerArrow(modifier: Modifier) {
         }
         drawPath(arrow, Color.Black)
         drawPath(arrow, Color.White, style = Stroke(width = u))
+    }
+}
+
+/** Over the video's corner: how the Tunnel reaches the machine. */
+@Composable
+private fun RouteBadge(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.alpha(0.7f),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 

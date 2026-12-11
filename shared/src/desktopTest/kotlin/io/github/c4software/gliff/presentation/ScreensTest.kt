@@ -61,7 +61,7 @@ class ScreensTest {
 
     @Composable
     private fun Session(state: SessionState, strings: Strings = French, typing: Boolean = false) = SessionContent(
-        state, "val@atelier", strings, onSize = { _, _, _ -> }, onAcceptHostKey = {}, onRetry = {}, onBack = {},
+        state, "val@atelier", strings, onSize = { _, _ -> }, onAcceptHostKey = {}, onRetry = {}, onBack = {},
         keyboardOpen = typing,
         turns = true,
     ) { modifier, picture -> Box(modifier.placedAt(picture).background(Color(0xFF2B4A7A))) }
@@ -76,7 +76,7 @@ class ScreensTest {
             GliffTheme {
                 SessionContent(
                     SessionState.Streaming(stream(820, 1700)), "val@atelier", French,
-                    onSize = { _, _, _ -> }, onAcceptHostKey = {}, onRetry = {}, onBack = {},
+                    onSize = { _, _ -> }, onAcceptHostKey = {}, onRetry = {}, onBack = {},
                     send = { sent.add(it) },
                 ) { modifier, picture -> Box(modifier.placedAt(picture).background(Color(0xFF2B4A7A))) }
             }
@@ -101,6 +101,63 @@ class ScreensTest {
             )
         } finally {
             scene.close()
+        }
+    }
+
+    /** Touches the screen at `touched` of its height, opens the keyboard, and returns how far the picture moved. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun pictureTopWhileTyping(touched: Float, directTouch: Boolean): Int {
+        var top = 0
+        val scene = ImageComposeScene(820, 1700, Density(2f)) {
+            GliffTheme {
+                SessionContent(
+                    SessionState.Streaming(stream(820, 1700)), "val@atelier", French,
+                    onSize = { _, _ -> }, onAcceptHostKey = {}, onRetry = {}, onBack = {},
+                    directTouch = directTouch,
+                ) { modifier, picture ->
+                    top = picture?.y ?: 0
+                    Box(modifier.placedAt(picture).background(Color(0xFF2B4A7A)))
+                }
+            }
+        }
+        val touch = androidx.compose.ui.input.pointer.PointerType.Touch
+        var now = 1000L
+        fun at(type: androidx.compose.ui.input.pointer.PointerEventType, x: Float, y: Float) {
+            scene.sendPointerEvent(type, androidx.compose.ui.geometry.Offset(x, y), type = touch, timeMillis = now)
+            now += 50
+            scene.render(now * 1_000_000)
+        }
+        try {
+            scene.render(0)
+            scene.render(100_000_000)
+            // On a trackpad the finger drags the pointer there from the middle.
+            at(androidx.compose.ui.input.pointer.PointerEventType.Press, 300f, if (directTouch) 1700 * touched else 850f)
+            if (!directTouch) {
+                // The first move only leaves the slop; the second one is travel.
+                at(androidx.compose.ui.input.pointer.PointerEventType.Move, 300f, (850f + 1700 * touched) / 2)
+                at(androidx.compose.ui.input.pointer.PointerEventType.Move, 300f, 1700 * touched)
+            }
+            at(androidx.compose.ui.input.pointer.PointerEventType.Release, 300f, 1700 * touched)
+            assertEquals(0, top, "no keyboard yet")
+            // The keyboard's button, in the bottom corner.
+            at(androidx.compose.ui.input.pointer.PointerEventType.Press, 760f, 1640f)
+            at(androidx.compose.ui.input.pointer.PointerEventType.Release, 760f, 1640f)
+            repeat(5) {
+                now += 50
+                scene.render(now * 1_000_000)
+            }
+            return top
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun theKeyboardDoesNotHideThePointer() {
+        // No system keyboard here: only the strip of keys, 112 pixels high, covers the picture.
+        for (directTouch in listOf(true, false)) {
+            assertEquals(-112, pictureTopWhileTyping(0.9f, directTouch), "low, direct touch $directTouch")
+            assertEquals(0, pictureTopWhileTyping(0.1f, directTouch), "high, direct touch $directTouch")
         }
     }
 
@@ -133,7 +190,8 @@ class ScreensTest {
 
     @Test
     fun session() {
-        shot("session-connecting", 820, 1700) { Session(SessionState.Connecting) }
+        shot("session-connecting", 820, 1700) { Session(SessionState.Connecting()) }
+        shot("session-connecting-tunnel", 820, 1700) { Session(SessionState.Connecting("Maison")) }
         shot("session-host-key", 820, 1700) {
             Session(SessionState.HostKeyPrompt(HostKeyInfo("Ed25519", "SHA256:f7uPhSCFfqXC5dJVBcw9wvDYZTabtmqGkV0eKHKZKEU"), null))
         }

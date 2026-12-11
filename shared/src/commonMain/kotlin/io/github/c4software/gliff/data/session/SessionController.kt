@@ -17,6 +17,7 @@ import io.github.c4software.gliff.domain.session.remoteMode
 import io.github.c4software.gliff.domain.session.sharperMirror
 import io.github.c4software.gliff.domain.session.zoomStep
 import io.github.c4software.gliff.domain.time.Clock
+import io.github.c4software.gliff.domain.tunnel.TunnelDialException
 import io.github.c4software.gliff.proto.ChromaMode
 import io.github.c4software.gliff.proto.ClientCaps
 import io.github.c4software.gliff.proto.ClientMsg
@@ -63,8 +64,10 @@ class SessionController(
     private val clipboardOut: (String) -> Unit = {},
     /** Whether the clipboard is shared at all; asked each time. */
     private val clipboardOn: () -> Boolean = { true },
+    /** The name of the Tunnel the machine connects through, null for a Direct one; the connecting screen says it. */
+    private val tunnelName: () -> String? = { null },
 ) {
-    private val mutableState = MutableStateFlow<SessionState>(SessionState.Connecting)
+    private val mutableState = MutableStateFlow<SessionState>(SessionState.Connecting(tunnelName()))
     val state: StateFlow<SessionState> get() = mutableState
 
     val machine: Machine? get() = machines.find(machineId)
@@ -117,7 +120,7 @@ class SessionController(
     fun start() {
         if (closed) return
         job?.cancel()
-        mutableState.value = SessionState.Connecting
+        mutableState.value = SessionState.Connecting(tunnelName())
         job = scope.launch { mutableState.value = runOnce() }
     }
 
@@ -329,9 +332,26 @@ class SessionController(
             return SessionState.HostKeyPrompt(e.key, previous = e.expected)
         } catch (e: IncompatibleException) {
             return SessionState.Failed(SessionError.Incompatible(e.message.orEmpty()))
+        } catch (e: TunnelDialException) {
+            if (!closed) onFailure(e)
+            return if (closed) SessionState.Closed else SessionState.Failed(tunnelError(e, machine))
         } catch (e: GliffException) {
             if (!closed) onFailure(e)
             return if (closed) SessionState.Closed else SessionState.Failed(SessionError.Connection(e.message ?: e.toString()))
+        }
+    }
+
+    private fun tunnelError(e: TunnelDialException, machine: Machine): SessionError {
+        // A Tunnel without a name was deleted: there is nothing to name or to log in.
+        val tunnelId = machine.tunnelId
+        val name = tunnelName()
+        if (tunnelId == null || name == null) return SessionError.TunnelRemoved
+        return when (e) {
+            is TunnelDialException.NeedsLogin -> SessionError.TunnelNeedsLogin(tunnelId, name)
+            is TunnelDialException.NameNotFound -> SessionError.TunnelNameNotFound(name, machine.host)
+            is TunnelDialException.PeerUnreachable -> SessionError.TunnelPeerUnreachable(name, machine.host, e.message.orEmpty())
+            is TunnelDialException.NodeStopped -> SessionError.Connection(e.message.orEmpty())
+            is TunnelDialException.TunnelRemoved -> SessionError.TunnelRemoved
         }
     }
 

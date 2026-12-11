@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.intl.Locale
 import io.github.c4software.gliff.domain.session.SessionError
+import io.github.c4software.gliff.domain.tunnel.Route
+import io.github.c4software.gliff.domain.tunnel.TunnelLoginException
 
 /** Every text the screens show. */
 interface Strings {
@@ -38,7 +40,10 @@ interface Strings {
     val keyTitle: String
     val keyExplain: String
     val keyLoading: String
-    fun connecting(address: String): String
+    fun connecting(address: String, tunnel: String?): String
+
+    /** How a session through a Tunnel reaches its machine. */
+    fun route(route: Route): String
     val hostKeyTitle: String
     fun hostKeyExplain(address: String): String
     val hostKeyChangedTitle: String
@@ -51,6 +56,11 @@ interface Strings {
     val machineRemoved: String
     val serverClosed: String
     val retry: String
+    val logIn: String
+    fun tunnelNeedsLogin(tunnel: String): String
+    fun tunnelNameNotFound(tunnel: String, host: String): String
+    fun tunnelPeerUnreachable(tunnel: String, host: String, detail: String): String
+    val tunnelRemoved: String
     val back: String
     val sessionEnded: String
     val options: String
@@ -61,8 +71,6 @@ interface Strings {
     val width: String
     val height: String
     val resolutionExplain: String
-    val keyboardZoom: String
-    val keyboardZoomExplain: String
     val directTouch: String
     val directTouchExplain: String
     val httpMirror: String
@@ -78,6 +86,38 @@ interface Strings {
     val keepAwakeExplain: String
     val desktopFullScreen: String
     val desktopFullScreenExplain: String
+    val tailscale: String
+    val tunnelsExplain: String
+    val noTunnels: String
+    val addTunnel: String
+    val editTunnel: String
+    val tunnelName: String
+    val controlServer: String
+    val controlServerDefault: String
+    val deviceName: String
+    val deviceNameLocked: String
+    val reachedThrough: String
+    val directRoute: String
+    val newTunnelOption: String
+    fun deleteTunnelTitle(name: String): String
+    val deleteTunnelUnused: String
+    fun deleteTunnelUsed(machines: String): String
+    val loginLoggedIn: String
+    val loginNeedsLogin: String
+    val loginExpired: String
+    val loginLoggedOut: String
+    val loginWithKey: String
+    val loginInBrowser: String
+    val logoutAction: String
+    fun logoutTitle(tunnel: String): String
+    val logoutExplain: String
+    val loginFailedEmptyKey: String
+    val loginFailedIncomplete: String
+    val loginFailedNodeStopped: String
+    val authKey: String
+    val loggingIn: String
+    fun loginWithKeyTitle(tunnel: String): String
+    fun loginFailedTitle(tunnel: String): String
 }
 
 object English : Strings {
@@ -114,7 +154,13 @@ object English : Strings {
     override val keyTitle = "This device's SSH key"
     override val keyExplain = "Append this line to ~/.ssh/authorized_keys on each remote machine."
     override val keyLoading = "Creating the key…"
-    override fun connecting(address: String) = "Connecting to $address…"
+    override fun connecting(address: String, tunnel: String?) =
+        if (tunnel == null) "Connecting to $address…" else "Connecting to $address through $tunnel…"
+    override fun route(route: Route) = when (route) {
+        Route.PeerToPeer -> "Peer-to-peer"
+        Route.Relayed -> "Relayed"
+        Route.Unknown -> "Finding the route…"
+    }
     override val hostKeyTitle = "Unknown machine"
     override fun hostKeyExplain(address: String) =
         "First connection to $address. Check that this fingerprint is the machine's own " +
@@ -131,6 +177,13 @@ object English : Strings {
     override val machineRemoved = "This machine was removed."
     override val serverClosed = "The server closed the connection."
     override val retry = "Retry"
+    override val logIn = "Log in"
+    override fun tunnelNeedsLogin(tunnel: String) = "$tunnel is logged out of Tailscale. Log in to connect through it."
+    override fun tunnelNameNotFound(tunnel: String, host: String) =
+        "The tailnet of $tunnel has no machine named \"$host\". Check the name in the Tailscale admin console."
+    override fun tunnelPeerUnreachable(tunnel: String, host: String, detail: String) =
+        "$host did not answer on the tailnet of $tunnel. It may be off or offline.\n$detail"
+    override val tunnelRemoved = "The tunnel of this machine was deleted. Edit the machine to choose another, or to connect directly."
     override val back = "Back"
     override val sessionEnded = "Session ended"
     override val options = "Options"
@@ -142,8 +195,6 @@ object English : Strings {
     override val height = "Height"
     override val resolutionExplain =
         "Auto follows the window. A fixed resolution larger than the screen shows more, fitted in it."
-    override val keyboardZoom = "Show as much with the keyboard"
-    override val keyboardZoomExplain = "Draws the remote smaller while the keyboard is up, instead of cutting the screen."
     override val directTouch = "Tap where you click"
     override val directTouchExplain = "Off: the screen works as a trackpad. A button in the session switches at any time."
     override val httpMirror = "Web mirror"
@@ -157,6 +208,41 @@ object English : Strings {
     override val keepAwakeExplain = "The device does not go to sleep while a session is on screen."
     override val desktopFullScreen = "Full screen on a desktop"
     override val desktopFullScreenExplain = "A machine opened from a desktop window takes the whole display. Its header gives the window back."
+    override val tailscale = "Tailscale"
+    override val tunnelsExplain =
+        "A tunnel is a Tailscale login the app holds itself: the phone never joins a tailnet."
+    override val noTunnels = "No tunnel yet"
+    override val addTunnel = "Add tunnel"
+    override val editTunnel = "Edit tunnel"
+    override val tunnelName = "Name"
+    override val controlServer = "Control server"
+    override val controlServerDefault = "tailscale.com"
+    override val deviceName = "Device name"
+    override val deviceNameLocked = "Fixed since the first login."
+    override val reachedThrough = "Reached through"
+    override val directRoute = "Direct"
+    override val newTunnelOption = "New tunnel…"
+    override fun deleteTunnelTitle(name: String) = "Delete $name?"
+    override val deleteTunnelUnused = "Its Tailscale login on this device is removed."
+    override fun deleteTunnelUsed(machines: String) =
+        "These machines will connect directly instead, and you will be asked to trust their host key again: $machines. " +
+            "The tunnel's Tailscale login on this device is removed."
+    override val loginLoggedIn = "Logged in"
+    override val loginNeedsLogin = "Needs login"
+    override val loginExpired = "Key expired"
+    override val loginLoggedOut = "Logged out"
+    override val loginWithKey = "Log in with an auth key"
+    override val loginInBrowser = "Log in with the browser"
+    override val logoutAction = "Log out"
+    override fun logoutTitle(tunnel: String) = "Log out $tunnel?"
+    override val logoutExplain = "This device leaves the tailnet. The tunnel then needs a new login."
+    override val loginFailedEmptyKey = "The auth key is empty."
+    override val loginFailedIncomplete = "Tailscale did not accept the login. The key may be wrong, used up or expired."
+    override val loginFailedNodeStopped = "The connection to Tailscale was stopped before the login ended. Try again."
+    override val authKey = "Auth key"
+    override val loggingIn = "Logging in…"
+    override fun loginWithKeyTitle(tunnel: String) = "Log in $tunnel"
+    override fun loginFailedTitle(tunnel: String) = "Login to $tunnel failed"
     override val mirrorControl = "Control from the browser"
     override val mirrorControlExplain = "The page's mouse and keyboard drive the session. The address then gives control, not just a view."
     override val mirrorDark = "Dark screen while mirrored"
@@ -197,7 +283,13 @@ object French : Strings {
     override val keyTitle = "Clé SSH de cet appareil"
     override val keyExplain = "Ajoutez cette ligne à ~/.ssh/authorized_keys sur chaque machine distante."
     override val keyLoading = "Création de la clé…"
-    override fun connecting(address: String) = "Connexion à $address…"
+    override fun connecting(address: String, tunnel: String?) =
+        if (tunnel == null) "Connexion à $address…" else "Connexion à $address par $tunnel…"
+    override fun route(route: Route) = when (route) {
+        Route.PeerToPeer -> "Pair à pair"
+        Route.Relayed -> "Via un relais"
+        Route.Unknown -> "Recherche du chemin…"
+    }
     override val hostKeyTitle = "Machine inconnue"
     override fun hostKeyExplain(address: String) =
         "Première connexion à $address. Vérifiez que cette empreinte est bien celle de la machine " +
@@ -214,6 +306,14 @@ object French : Strings {
     override val machineRemoved = "Cette machine a été supprimée."
     override val serverClosed = "Le serveur a fermé la connexion."
     override val retry = "Réessayer"
+    override val logIn = "Se connecter"
+    override fun tunnelNeedsLogin(tunnel: String) =
+        "$tunnel n'est plus connecté à Tailscale. Connectez-le pour passer par lui."
+    override fun tunnelNameNotFound(tunnel: String, host: String) =
+        "Le tailnet de $tunnel ne connaît aucune machine nommée \"$host\". Vérifiez le nom dans la console d'administration Tailscale."
+    override fun tunnelPeerUnreachable(tunnel: String, host: String, detail: String) =
+        "$host ne répond pas sur le tailnet de $tunnel. Elle est peut-être éteinte ou hors ligne.\n$detail"
+    override val tunnelRemoved = "Le tunnel de cette machine a été supprimé. Modifiez la machine pour en choisir un autre, ou pour vous connecter directement."
     override val back = "Retour"
     override val sessionEnded = "Session terminée"
     override val options = "Options"
@@ -225,8 +325,6 @@ object French : Strings {
     override val height = "Hauteur"
     override val resolutionExplain =
         "Auto suit la fenêtre. Une résolution fixe plus grande que l'écran en montre plus, ajustée dedans."
-    override val keyboardZoom = "En montrer autant avec le clavier"
-    override val keyboardZoomExplain = "Dessine le bureau plus petit quand le clavier est ouvert, au lieu de couper l'écran."
     override val directTouch = "Cliquer là où l'on touche"
     override val directTouchExplain = "Désactivé : l'écran sert de pavé tactile. Un bouton de la session permet de changer à tout moment."
     override val httpMirror = "Miroir web"
@@ -240,6 +338,41 @@ object French : Strings {
     override val keepAwakeExplain = "L'appareil ne se met pas en veille tant qu'une session est à l'écran."
     override val desktopFullScreen = "Plein écran sur un bureau"
     override val desktopFullScreenExplain = "Une machine ouverte depuis une fenêtre de bureau prend tout l'écran. Son en-tête la remet en fenêtre."
+    override val tailscale = "Tailscale"
+    override val tunnelsExplain =
+        "Un tunnel est une connexion Tailscale gérée par l'app : le téléphone ne rejoint aucun tailnet."
+    override val noTunnels = "Aucun tunnel"
+    override val addTunnel = "Ajouter un tunnel"
+    override val editTunnel = "Modifier le tunnel"
+    override val tunnelName = "Nom"
+    override val controlServer = "Serveur de contrôle"
+    override val controlServerDefault = "tailscale.com"
+    override val deviceName = "Nom de l'appareil"
+    override val deviceNameLocked = "Fixé depuis la première connexion."
+    override val reachedThrough = "Joint par"
+    override val directRoute = "Direct"
+    override val newTunnelOption = "Nouveau tunnel…"
+    override fun deleteTunnelTitle(name: String) = "Supprimer $name ?"
+    override val deleteTunnelUnused = "Sa connexion Tailscale sur cet appareil est supprimée."
+    override fun deleteTunnelUsed(machines: String) =
+        "Ces machines se connecteront directement, et la clé de leur hôte sera à approuver de nouveau : $machines. " +
+            "La connexion Tailscale du tunnel sur cet appareil est supprimée."
+    override val loginLoggedIn = "Connecté"
+    override val loginNeedsLogin = "Connexion requise"
+    override val loginExpired = "Clé expirée"
+    override val loginLoggedOut = "Déconnecté"
+    override val loginWithKey = "Se connecter avec une clé d'authentification"
+    override val loginInBrowser = "Se connecter avec le navigateur"
+    override val logoutAction = "Se déconnecter"
+    override fun logoutTitle(tunnel: String) = "Déconnecter $tunnel ?"
+    override val logoutExplain = "Cet appareil quitte le tailnet. Le tunnel demandera alors une nouvelle connexion."
+    override val loginFailedEmptyKey = "La clé d'authentification est vide."
+    override val loginFailedIncomplete = "Tailscale n'a pas accepté la connexion. La clé est peut-être erronée, épuisée ou expirée."
+    override val loginFailedNodeStopped = "La connexion à Tailscale s'est arrêtée avant la fin. Réessayez."
+    override val authKey = "Clé d'authentification"
+    override val loggingIn = "Connexion…"
+    override fun loginWithKeyTitle(tunnel: String) = "Connecter $tunnel"
+    override fun loginFailedTitle(tunnel: String) = "La connexion de $tunnel a échoué"
     override val mirrorControl = "Contrôle depuis le navigateur"
     override val mirrorControlExplain = "La souris et le clavier de la page pilotent la session. L'adresse donne alors le contrôle, plus seulement la vue."
     override val mirrorDark = "Écran noir pendant le miroir"
@@ -258,4 +391,16 @@ fun Strings.failure(error: SessionError): String = when (error) {
     SessionError.ServerClosed -> serverClosed
     is SessionError.Incompatible -> error.detail
     is SessionError.Connection -> error.detail
+    is SessionError.TunnelNeedsLogin -> tunnelNeedsLogin(error.tunnel)
+    is SessionError.TunnelNameNotFound -> tunnelNameNotFound(error.tunnel, error.host)
+    is SessionError.TunnelPeerUnreachable -> tunnelPeerUnreachable(error.tunnel, error.host, error.detail)
+    SessionError.TunnelRemoved -> tunnelRemoved
+}
+
+/** What to say of a login that did not work; what the node said follows as it is. */
+fun Strings.loginFailure(error: TunnelLoginException): String = when (error) {
+    is TunnelLoginException.EmptyAuthKey -> loginFailedEmptyKey
+    is TunnelLoginException.NodeStopped -> loginFailedNodeStopped
+    is TunnelLoginException.Incomplete -> "$loginFailedIncomplete\n${error.message}"
+    is TunnelLoginException.Other -> error.message.orEmpty()
 }
